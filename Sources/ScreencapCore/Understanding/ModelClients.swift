@@ -75,7 +75,7 @@ public enum ModelError: Error, CustomStringConvertible {
   /// OpenRouter gave, or the kind of answer that could not be read.
   public var summary: String {
     switch self {
-    case .missingKey: return "no OpenRouter key"
+    case .missingKey: return "no API key"
     case .http(let status, let body):
       let message = (try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any])
         .flatMap { $0["error"] as? [String: Any] }.flatMap { $0["message"] as? String }
@@ -86,7 +86,7 @@ public enum ModelError: Error, CustomStringConvertible {
 
   public var description: String {
     switch self {
-    case .missingKey: "no OpenRouter key"
+    case .missingKey: "no API key"
     case .http(let status, let body): "HTTP \(status): \(body)"
     case .malformed(let what): "malformed response: \(what)"
     }
@@ -123,7 +123,21 @@ public struct OpenRouter: Sendable {
   /// `OPENROUTER_API_KEY` from the environment (command-line runs), else the key saved in Settings. The environment
   /// comes first so an unsigned development build never asks the Keychain for the signed app's item.
   public static func storedKey() -> String? {
-    ProcessInfo.processInfo.environment["OPENROUTER_API_KEY"] ?? Keychain.readString(.openRouterKey)
+    let env = ProcessInfo.processInfo.environment
+    let raw = env["OPENROUTER_API_KEY"] ?? env["GEMINI_API_KEY"] ?? env["OPENAI_API_KEY"] ?? Keychain.readString(.openRouterKey)
+    let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed?.isEmpty == false ? trimmed : nil
+  }
+
+  public static func activeProvider() -> ModelProvider? {
+    storedKey().map(ModelProvider.detect(key:))
+  }
+
+  func provider() throws -> ModelProvider {
+    guard let raw = key()?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+      throw ModelError.missingKey
+    }
+    return ModelProvider.detect(key: raw)
   }
 
   /// Routes only to endpoints that keep no prompts (OpenRouter's Zero Data Retention list) and never train on them;
@@ -131,17 +145,27 @@ public struct OpenRouter: Sendable {
   static let privateRouting = JSONValue.object([("zdr", .bool(true)), ("data_collection", .string("deny"))])
 
   func post(_ path: String, body: JSONValue) async throws -> (json: [String: Any], latencyMS: Int) {
+    guard let rawKey = key()?.trimmingCharacters(in: .whitespacesAndNewlines), !rawKey.isEmpty else {
+      throw ModelError.missingKey
+    }
+    let url = URL(string: "https://openrouter.ai\(path)")!
+    return try await postAbsolute(url: url, headers: ["Authorization": "Bearer \(rawKey)"], body: body)
+  }
+
+  func postAbsolute(url: URL, headers: [String: String], body: JSONValue) async throws -> (json: [String: Any], latencyMS: Int) {
     let data = body.data
-    if let cached = cache?.read(data), let json = try? JSONSerialization.jsonObject(with: cached) as? [String: Any] {
+    let cacheKey = Data((url.absoluteString + "\n").utf8) + data
+    if let cached = cache?.read(cacheKey), let json = try? JSONSerialization.jsonObject(with: cached) as? [String: Any] {
       return (json, 0)
     }
-    guard let key = key(), !key.isEmpty else { throw ModelError.missingKey }
-    var request = URLRequest(url: URL(string: "https://openrouter.ai\(path)")!)
+    var request = URLRequest(url: url)
     request.httpMethod = "POST"
     request.httpBody = data
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
     request.setValue("Screencap/0.1", forHTTPHeaderField: "User-Agent")
+    for (header, value) in headers {
+      request.setValue(value, forHTTPHeaderField: header)
+    }
     let started = DispatchTime.now().uptimeNanoseconds
     let (responseData, response) = try await sendWithTransportRetry(request)
     let latency = Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000)
@@ -152,7 +176,7 @@ public struct OpenRouter: Sendable {
     guard let json = try JSONSerialization.jsonObject(with: responseData) as? [String: Any] else {
       throw ModelError.malformed("not an object")
     }
-    cache?.write(data, responseData)
+    cache?.write(cacheKey, responseData)
     return (json, latency)
   }
 
@@ -211,7 +235,45 @@ public struct OpenRouterDecider: DecisionModel {
   public func decide(state: [StatePart], questions: [(key: String, question: DecisionQuestion)]) async throws
     -> DecisionResult
   {
-    try await Self.firstAnswer(from: models) { model in try await decide(state: state, questions: questions, model: model) }
+    switch try client.provider() {
+    case .openRouter:
+      return try await Self.firstAnswer(from: models) { model in
+        try await decide(state: state, questions: questions, model: model)
+      }
+    case .gemini:
+      let model = DirectProviderModels.geminiDecider
+      let body = JSONValue.object([
+        ("contents", .array([.object([("role", .string("user")), ("parts", .array(OpenRouter.geminiParts(state, extraText: DirectDecisionCodec.instructionText(questions: questions))))])])),
+        (
+          "generationConfig",
+          .object([
+            ("responseMimeType", .string("application/json")),
+            ("responseSchema", DirectDecisionCodec.geminiSchema(questions: questions)),
+            ("temperature", .number(0)),
+          ])
+        ),
+      ])
+      let (text, usage) = try await client.postGemini(model: model, body: body)
+      let object = try DirectDecisionCodec.extractJSONObject(from: text)
+      return DecisionResult(answers: try DirectDecisionCodec.parseAnswers(from: object, questions: questions), usage: usage)
+    case .openAI:
+      let model = DirectProviderModels.openAIDecider
+      let body = JSONValue.object([
+        ("model", .string(model)),
+        ("messages", .array([.object([("role", .string("user")), ("content", OpenRouter.openAIContent(state, extraText: DirectDecisionCodec.instructionText(questions: questions)))])])),
+        (
+          "response_format",
+          .object([
+            ("type", .string("json_schema")),
+            ("json_schema", .object([("name", .string("screencap_decision")), ("strict", .bool(true)), ("schema", DirectDecisionCodec.openAISchema(questions: questions))])),
+          ])
+        ),
+        ("temperature", .number(0)),
+      ])
+      let (text, usage) = try await client.postOpenAI(model: model, body: body)
+      let object = try DirectDecisionCodec.extractJSONObject(from: text)
+      return DecisionResult(answers: try DirectDecisionCodec.parseAnswers(from: object, questions: questions), usage: usage)
+    }
   }
 
   /// The answer of the first model that gives one. When none does, the first model's error is thrown, since the
@@ -274,6 +336,64 @@ public struct OpenRouterWriter: TextModel {
   }
 
   public func json(content: [StatePart], keys: [String], purpose: String) async throws -> TextResult {
+    switch try client.provider() {
+    case .gemini:
+      let model = DirectProviderModels.geminiWriter
+      let schema = JSONValue.object([
+        ("type", .string("OBJECT")),
+        ("properties", .object(keys.map { ($0, .object([("type", .string("STRING"))])) })),
+        ("required", .array(keys.map { .string($0) })),
+      ])
+      let body = JSONValue.object([
+        ("contents", .array([.object([("role", .string("user")), ("parts", .array(OpenRouter.geminiParts(content)))])])),
+        (
+          "generationConfig",
+          .object([
+            ("responseMimeType", .string("application/json")),
+            ("responseSchema", schema),
+            ("temperature", .number(0.2)),
+          ])
+        ),
+      ])
+      let (text, usage) = try await client.postGemini(model: model, body: body)
+      let object = try DirectDecisionCodec.extractJSONObject(from: text)
+      var values: [String: String] = [:]
+      for key in keys {
+        guard let value = object[key] as? String else { throw ModelError.malformed("missing \(key)") }
+        values[key] = value
+      }
+      return TextResult(values: values, usage: usage)
+    case .openAI:
+      let model = DirectProviderModels.openAIWriter
+      let schema = JSONValue.object([
+        ("type", .string("object")),
+        ("properties", .object(keys.map { ($0, .object([("type", .string("string"))])) })),
+        ("required", .array(keys.map { .string($0) })),
+        ("additionalProperties", .bool(false)),
+      ])
+      let body = JSONValue.object([
+        ("model", .string(model)),
+        ("messages", .array([.object([("role", .string("user")), ("content", OpenRouter.openAIContent(content))])])),
+        (
+          "response_format",
+          .object([
+            ("type", .string("json_schema")),
+            ("json_schema", .object([("name", .string(purpose.replacingOccurrences(of: "-", with: "_"))), ("strict", .bool(true)), ("schema", schema)])),
+          ])
+        ),
+        ("max_tokens", .number(4000)),
+      ])
+      let (text, usage) = try await client.postOpenAI(model: model, body: body)
+      let object = try DirectDecisionCodec.extractJSONObject(from: text)
+      var values: [String: String] = [:]
+      for key in keys {
+        guard let value = object[key] as? String else { throw ModelError.malformed("missing \(key)") }
+        values[key] = value
+      }
+      return TextResult(values: values, usage: usage)
+    case .openRouter:
+      break
+    }
     let messageContent: JSONValue
     if content.count == 1, case .text(let text) = content[0] {
       messageContent = .string(text)

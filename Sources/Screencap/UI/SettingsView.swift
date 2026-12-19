@@ -10,7 +10,7 @@ struct SettingsView: View {
   var onChange: () -> Void
   @State private var settings: ScreencapCore.Settings
   @State private var key = ""
-  @State private var hasKey = OpenRouter.storedKey() != nil
+  @State private var activeProvider = OpenRouter.activeProvider()
   @State private var backupSecret = ""
   @State private var newExclusion = ""
   @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
@@ -42,22 +42,26 @@ struct SettingsView: View {
       }
       Section("Understanding") {
         HStack {
-          SecureField(hasKey ? "OpenRouter key saved in the Keychain" : "OpenRouter API key", text: $key)
+          SecureField(
+            activeProvider.map { "\($0.rawValue) key saved in the Keychain" } ?? "OpenRouter, Gemini (AIza...) or OpenAI (sk-...) API key",
+            text: $key
+          )
           Button("Save") {
-            guard !key.isEmpty else { return }
-            guard Keychain.write(Data(key.utf8), for: .openRouterKey) else {
+            let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return }
+            guard Keychain.write(Data(trimmed.utf8), for: .openRouterKey) else {
               keyMessage = "The Keychain refused the key; nothing was saved."
               return
             }
             key = ""
-            hasKey = true
+            activeProvider = ModelProvider.detect(key: trimmed)
             keyMessage = nil
             onChange()
           }
-          .disabled(key.isEmpty)
+          .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         if let keyMessage { Text(keyMessage).font(.caption).foregroundStyle(.red) }
-        Text("Screencap uses this key to sort your day into activities and threads with AI models through OpenRouter. Every request uses zero data retention: OpenRouter and the models keep no copy and never train on it, unless you turn on logging in your OpenRouter account.")
+        Text("Supports OpenRouter (sk-or-...), Gemini (AIza...) and OpenAI (sk-...) API keys. Provider is detected automatically from the key prefix.")
           .font(.caption).foregroundStyle(.secondary)
         Toggle("Text-only mode: send no screenshots to the models", isOn: $settings.textOnlyMode)
         Text("Window titles, sites and screen text still go to OpenRouter, with keys and card numbers masked. Screenshots improve activity boundaries by a few points.")
