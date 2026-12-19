@@ -68,7 +68,7 @@ public struct AgentTools: Sendable {
 
   func search(_ args: Arguments) throws -> Output {
     let query = try args.requiredString("query")
-    guard let pattern = FTS5Pattern(matchingAllPrefixesIn: query) else {
+    guard let pattern = SearchText.pattern(for: query) else {
       throw Problem("The query has no words to search for. Use words that were on screen.")
     }
     let range = try args.range(now: now(), defaultFrom: nil)
@@ -89,7 +89,7 @@ public struct AgentTools: Sendable {
     sql += " ORDER BY rank LIMIT \(Self.searchScreens)"
     let hits = try database.reader.read { db in
       try Row.fetchAll(db, sql: sql, arguments: StatementArguments(arguments)).map { row in
-        let snip: String = row["snip"]
+        let snip = SearchText.cleanSnippet(row["snip"])
         return Hit(capture: Capture(row: row), rank: row["rank"], text: snip.contains("«") ? snip : nil)
       }
     }

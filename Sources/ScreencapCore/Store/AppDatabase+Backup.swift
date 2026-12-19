@@ -266,13 +266,28 @@ extension AppDatabase {
   /// Rebuilds the full-text index from capture rows and their stored text.
   public func rebuildSearchIndex() throws {
     try writer.write { db in
-      try db.execute(sql: "DELETE FROM captureSearch")
-      try db.execute(sql: """
-        INSERT INTO captureSearch (rowid, captureID, title, host, body)
-        SELECT c.rowid, c.id, COALESCE(c.windowTitle, ''), COALESCE(c.urlHost, ''),
-          COALESCE((SELECT group_concat(json_extract(value, '$.text'), ' ') FROM captureText t, json_each(t.lines) WHERE t.captureID = c.id), '')
+      try Self.rebuildSearchIndex(db)
+    }
+  }
+
+  static func rebuildSearchIndex(_ db: Database) throws {
+    try db.execute(sql: "DELETE FROM captureSearch")
+    let rows = try Row.fetchAll(
+      db,
+      sql: """
+        SELECT c.rowid, c.id, COALESCE(c.windowTitle, '') AS title, COALESCE(c.urlHost, '') AS host,
+          COALESCE((SELECT group_concat(json_extract(value, '$.text'), ' ') FROM captureText t, json_each(t.lines) WHERE t.captureID = c.id), '') AS body
         FROM capture c
         """)
+    for row in rows {
+      let rowid: Int64 = row["rowid"]
+      let id: String = row["id"]
+      let title: String = row["title"]
+      let host: String = row["host"]
+      let body: String = row["body"]
+      try db.execute(
+        sql: "INSERT INTO captureSearch (rowid, captureID, title, host, body) VALUES (?, ?, ?, ?, ?)",
+        arguments: [rowid, id, SearchText.indexText(title), host, SearchText.indexText(body)])
     }
   }
 

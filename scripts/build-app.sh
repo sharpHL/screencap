@@ -15,6 +15,7 @@ BUILD="${SCREENCAP_BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
 BUNDLE_ID="${SCREENCAP_BUNDLE_ID:-com.screencaping.app}"
 FEED_URL="${SCREENCAP_FEED_URL:-https://github.com/yahorbarkouski/screencap/releases/latest/download/appcast.xml}"
 ED_PUBLIC_KEY="${SCREENCAP_ED_PUBLIC_KEY:-x5rTm9SbjOVsZ5fLTKAdYnCXTtVYshoxsqqPZCiCVc0=}"
+AUTO_UPDATE="${SCREENCAP_AUTO_UPDATE:-true}"
 # A release needs Apple's secure timestamp, which notarization checks; local builds skip the round trip.
 TIMESTAMP="--timestamp=none"
 if [ "${SCREENCAP_TIMESTAMP:-0}" = 1 ]; then TIMESTAMP="--timestamp"; fi
@@ -66,8 +67,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSHumanReadableCopyright</key><string>© 2026 Yahor Barkouski</string>
   <key>SUFeedURL</key><string>${FEED_URL}</string>
   <key>SUPublicEDKey</key><string>${ED_PUBLIC_KEY}</string>
-  <key>SUEnableAutomaticChecks</key><true/>
-  <key>SUAutomaticallyUpdate</key><true/>
+  <key>SUEnableAutomaticChecks</key><${AUTO_UPDATE}/>
+  <key>SUAutomaticallyUpdate</key><${AUTO_UPDATE}/>
   <key>SURequireSignedFeed</key><true/>
   <key>SUVerifyUpdateBeforeExtraction</key><true/>
 </dict>
