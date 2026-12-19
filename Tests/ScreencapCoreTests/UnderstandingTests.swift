@@ -504,4 +504,32 @@ struct Harness {
     #expect(ModelError.http(404, body).summary == "HTTP 404: No endpoints found for perplexity/pplx-decider-v1.1-27b.")
     #expect(ModelError.http(502, "<html>").summary == "HTTP 502")
   }
+
+  @Test func providerDetectionByKeyPrefix() {
+    #expect(ModelProvider.detect(key: "AIzaExample") == .gemini)
+    #expect(ModelProvider.detect(key: "sk-proj-example") == .openAI)
+    #expect(ModelProvider.detect(key: "sk-example") == .openAI)
+    #expect(ModelProvider.detect(key: "sk-or-v1-example") == .openRouter)
+    #expect(ModelProvider.detect(key: "  AIzaExample\n") == .gemini)
+  }
+
+  @Test func directDecisionCodecParsesNoulAndChoice() throws {
+    let questions: [(key: String, question: DecisionQuestion)] = [
+      ("new", .noul("Is this a new activity?")),
+      (
+        "thread",
+        .choice("Which thread?", [
+          ChoiceOption(key: "t1", criterion: "Swift project"),
+          ChoiceOption(key: "new", criterion: "New thread"),
+        ])
+      ),
+    ]
+    let obj = try DirectDecisionCodec.extractJSONObject(
+      from: #"{"new":{"probability":1.2},"thread":{"choice":"t1","probability":0.85}}"#
+    )
+    let answers = try DirectDecisionCodec.parseAnswers(from: obj, questions: questions)
+    #expect(answers["new"]?.yesProbability == 1.0)
+    #expect(answers["thread"]?.choice?.key == "t1")
+    #expect(answers["thread"]?.choice?.probability == 0.85)
+  }
 }
