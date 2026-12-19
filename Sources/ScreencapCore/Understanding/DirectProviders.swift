@@ -214,21 +214,34 @@ extension OpenRouter {
     guard let rawKey = key()?.trimmingCharacters(in: .whitespacesAndNewlines), !rawKey.isEmpty else {
       throw ModelError.missingKey
     }
-    let endpoint = vertexExpress
-      ? "https://aiplatform.googleapis.com/v1/publishers/google/models/\(model):generateContent"
-      : "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent"
-    let url = URL(string: endpoint)!
-    let (json, latency) = try await postAbsolute(url: url, headers: ["x-goog-api-key": rawKey], body: body)
-    guard let candidates = json["candidates"] as? [[String: Any]],
-      let content = candidates.first?["content"] as? [String: Any],
-      let parts = content["parts"] as? [[String: Any]],
-      let text = parts.compactMap({ $0["text"] as? String }).first
-    else {
-      throw ModelError.malformed("no Gemini candidate text")
+    let candidates = (vertexExpress && model != "gemini-2.5-flash") ? [model, "gemini-2.5-flash"] : [model]
+    var lastError: Error?
+    for candidate in candidates {
+      let endpoint = vertexExpress
+        ? "https://aiplatform.googleapis.com/v1/publishers/google/models/\(candidate):generateContent"
+        : "https://generativelanguage.googleapis.com/v1beta/models/\(candidate):generateContent"
+      let url = URL(string: endpoint)!
+      do {
+        let (json, latency) = try await postAbsolute(url: url, headers: ["x-goog-api-key": rawKey], body: body)
+        guard let candidatesList = json["candidates"] as? [[String: Any]],
+          let content = candidatesList.first?["content"] as? [String: Any],
+          let parts = content["parts"] as? [[String: Any]],
+          let text = parts.compactMap({ $0["text"] as? String }).first
+        else {
+          throw ModelError.malformed("no Gemini candidate text")
+        }
+        let meta = json["usageMetadata"] as? [String: Any] ?? [:]
+        let tokens = (meta["promptTokenCount"] as? Int) ?? 0
+        return (text, ModelUsage(model: candidate, inputTokens: tokens, costUSD: 0, latencyMS: latency))
+      } catch let err as ModelError {
+        lastError = err
+        if case .http(let status, _) = err, [403, 404].contains(status), candidate != candidates.last {
+          continue
+        }
+        throw err
+      }
     }
-    let meta = json["usageMetadata"] as? [String: Any] ?? [:]
-    let tokens = (meta["promptTokenCount"] as? Int) ?? 0
-    return (text, ModelUsage(model: model, inputTokens: tokens, costUSD: 0, latencyMS: latency))
+    throw lastError ?? ModelError.malformed("no Gemini model succeeded")
   }
 
   func postOpenAI(model: String, body: JSONValue) async throws -> (text: String, usage: ModelUsage) {

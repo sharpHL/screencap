@@ -77,8 +77,9 @@ public enum ModelError: Error, CustomStringConvertible {
     switch self {
     case .missingKey: return "no API key"
     case .http(let status, let body):
-      let message = (try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any])
-        .flatMap { $0["error"] as? [String: Any] }.flatMap { $0["message"] as? String }
+      let parsed = try? JSONSerialization.jsonObject(with: Data(body.utf8))
+      let obj = (parsed as? [String: Any]) ?? (parsed as? [[String: Any]])?.first
+      let message = (obj?["error"] as? [String: Any])?["message"] as? String
       return message.map { "HTTP \(status): \($0)" } ?? "HTTP \(status)"
     case .malformed: return "an answer the app could not read"
     }

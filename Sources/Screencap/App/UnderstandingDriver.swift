@@ -76,10 +76,18 @@ final class UnderstandingDriver {
           if try await mergeIfDue() { changed = true }
           lastError = nil
           failingSince = nil
+          try? database.setMeta("understanding.lastError", "")
         } catch {
           let reason = (error as? ModelError)?.summary ?? error.localizedDescription
           lastError = reason
           failingSince = failingSince ?? Date().timeIntervalSince1970
+          let detail: String
+          if case .http(let status, let body) = error as? ModelError {
+            detail = "HTTP \(status): \(body.replacingOccurrences(of: "\n", with: " ").prefix(300))"
+          } else {
+            detail = reason
+          }
+          try? database.setMeta("understanding.lastError", detail)
           // The reason names no part of the request, so it is public and the log says why without a debugger.
           Log.understanding.error("understanding pass failed: \(reason, privacy: .public)")
           Log.understanding.debug("understanding pass failed: \(String(describing: error), privacy: .private)")
