@@ -507,6 +507,7 @@ struct Harness {
 
   @Test func providerDetectionByKeyPrefix() {
     #expect(ModelProvider.detect(key: "AIzaExample") == .gemini)
+    #expect(ModelProvider.detect(key: "AQ.Example") == .vertexExpress)
     #expect(ModelProvider.detect(key: "sk-proj-example") == .openAI)
     #expect(ModelProvider.detect(key: "sk-example") == .openAI)
     #expect(ModelProvider.detect(key: "sk-or-v1-example") == .openRouter)
