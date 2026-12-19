@@ -3,11 +3,13 @@ import Foundation
 public enum ModelProvider: String, Sendable, Equatable {
   case openRouter = "OpenRouter"
   case gemini = "Gemini"
+  case vertexExpress = "Vertex AI (Gemini)"
   case openAI = "OpenAI"
 
   public static func detect(key: String) -> ModelProvider {
     let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmed.hasPrefix("AIza") { return .gemini }
+    if trimmed.hasPrefix("AQ.") { return .vertexExpress }
     if trimmed.hasPrefix("sk-"), !trimmed.hasPrefix("sk-or-") { return .openAI }
     return .openRouter
   }
@@ -208,11 +210,14 @@ extension OpenRouter {
     return .array(items)
   }
 
-  func postGemini(model: String, body: JSONValue) async throws -> (text: String, usage: ModelUsage) {
+  func postGemini(model: String, vertexExpress: Bool = false, body: JSONValue) async throws -> (text: String, usage: ModelUsage) {
     guard let rawKey = key()?.trimmingCharacters(in: .whitespacesAndNewlines), !rawKey.isEmpty else {
       throw ModelError.missingKey
     }
-    let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent")!
+    let endpoint = vertexExpress
+      ? "https://aiplatform.googleapis.com/v1/publishers/google/models/\(model):generateContent"
+      : "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent"
+    let url = URL(string: endpoint)!
     let (json, latency) = try await postAbsolute(url: url, headers: ["x-goog-api-key": rawKey], body: body)
     guard let candidates = json["candidates"] as? [[String: Any]],
       let content = candidates.first?["content"] as? [String: Any],

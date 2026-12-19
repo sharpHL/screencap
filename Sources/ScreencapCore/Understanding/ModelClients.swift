@@ -240,7 +240,8 @@ public struct OpenRouterDecider: DecisionModel {
       return try await Self.firstAnswer(from: models) { model in
         try await decide(state: state, questions: questions, model: model)
       }
-    case .gemini:
+    case .gemini, .vertexExpress:
+      let isVertex = (try client.provider()) == .vertexExpress
       let model = DirectProviderModels.geminiDecider
       let body = JSONValue.object([
         ("contents", .array([.object([("role", .string("user")), ("parts", .array(OpenRouter.geminiParts(state, extraText: DirectDecisionCodec.instructionText(questions: questions))))])])),
@@ -253,7 +254,7 @@ public struct OpenRouterDecider: DecisionModel {
           ])
         ),
       ])
-      let (text, usage) = try await client.postGemini(model: model, body: body)
+      let (text, usage) = try await client.postGemini(model: model, vertexExpress: isVertex, body: body)
       let object = try DirectDecisionCodec.extractJSONObject(from: text)
       return DecisionResult(answers: try DirectDecisionCodec.parseAnswers(from: object, questions: questions), usage: usage)
     case .openAI:
@@ -337,7 +338,8 @@ public struct OpenRouterWriter: TextModel {
 
   public func json(content: [StatePart], keys: [String], purpose: String) async throws -> TextResult {
     switch try client.provider() {
-    case .gemini:
+    case .gemini, .vertexExpress:
+      let isVertex = (try client.provider()) == .vertexExpress
       let model = DirectProviderModels.geminiWriter
       let schema = JSONValue.object([
         ("type", .string("OBJECT")),
@@ -355,7 +357,7 @@ public struct OpenRouterWriter: TextModel {
           ])
         ),
       ])
-      let (text, usage) = try await client.postGemini(model: model, body: body)
+      let (text, usage) = try await client.postGemini(model: model, vertexExpress: isVertex, body: body)
       let object = try DirectDecisionCodec.extractJSONObject(from: text)
       var values: [String: String] = [:]
       for key in keys {

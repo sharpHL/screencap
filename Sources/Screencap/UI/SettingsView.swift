@@ -61,7 +61,7 @@ struct SettingsView: View {
           .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         if let keyMessage { Text(keyMessage).font(.caption).foregroundStyle(.red) }
-        Text("Supports OpenRouter (sk-or-...), Gemini (AIza...) and OpenAI (sk-...) API keys. Provider is detected automatically from the key prefix.")
+        Text("Supports OpenRouter (sk-or-...), Gemini (AIza...), Vertex AI Express (AQ....) and OpenAI (sk-...) API keys. Provider is detected automatically from the key prefix.")
           .font(.caption).foregroundStyle(.secondary)
         Toggle("Text-only mode: send no screenshots to the models", isOn: $settings.textOnlyMode)
         Text("Window titles, sites and screen text still go to OpenRouter, with keys and card numbers masked. Screenshots improve activity boundaries by a few points.")
