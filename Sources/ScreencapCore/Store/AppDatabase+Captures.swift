@@ -8,7 +8,7 @@ extension AppDatabase {
       try capture.insert(db)
       try db.execute(
         sql: "INSERT INTO captureSearch (rowid, captureID, title, host, body) VALUES ((SELECT rowid FROM capture WHERE id = ?), ?, ?, ?, '')",
-        arguments: [capture.id, capture.id, capture.context.windowTitle ?? "", capture.context.urlHost ?? ""])
+        arguments: [capture.id, capture.id, SearchText.indexText(capture.context.windowTitle ?? ""), capture.context.urlHost ?? ""])
     }
   }
 
@@ -52,7 +52,7 @@ extension AppDatabase {
         sql: "UPDATE capture SET ocrState = ? WHERE id = ?", arguments: [OCRState.done.rawValue, captureID])
       try db.execute(
         sql: "UPDATE captureSearch SET body = ? WHERE rowid = (SELECT rowid FROM capture WHERE id = ?)",
-        arguments: [body, captureID])
+        arguments: [SearchText.indexText(body), captureID])
     }
   }
 
@@ -87,7 +87,7 @@ extension AppDatabase {
           try db.execute(sql: "UPDATE captureText SET lines = ? WHERE captureID = ?", arguments: [scrubbed, id])
           try db.execute(
             sql: "UPDATE captureSearch SET body = ? WHERE rowid = (SELECT rowid FROM capture WHERE id = ?)",
-            arguments: [lines.map(\.text).joined(separator: " "), id])
+            arguments: [SearchText.indexText(lines.map(\.text).joined(separator: " ")), id])
         }
         changed += 1
       }
@@ -107,7 +107,7 @@ extension AppDatabase {
           sql: "UPDATE capture SET windowTitle = ?, urlPath = ? WHERE id = ?", arguments: [scrubbedTitle?.text, scrubbedPath?.text, id])
         try db.execute(
           sql: "UPDATE captureSearch SET title = ? WHERE rowid = (SELECT rowid FROM capture WHERE id = ?)",
-          arguments: [scrubbedTitle?.text ?? "", id])
+          arguments: [SearchText.indexText(scrubbedTitle?.text ?? ""), id])
       }
       changed += 1
     }
@@ -179,7 +179,7 @@ public struct SearchHit: Sendable, Hashable {
 extension AppDatabase {
   /// Full-text search over window titles, hosts and OCR text; every word must match as a prefix.
   public func search(_ query: String, limit: Int = 200) throws -> [SearchHit] {
-    guard let pattern = FTS5Pattern(matchingAllPrefixesIn: query) else { return [] }
+    guard let pattern = SearchText.pattern(for: query) else { return [] }
     return try reader.read { db in
       try Row.fetchAll(
         db,

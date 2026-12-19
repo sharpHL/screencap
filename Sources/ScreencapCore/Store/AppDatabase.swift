@@ -217,6 +217,9 @@ public final class AppDatabase: Sendable {
         t.primaryKey(["threadID", "thingID"])
       }
     }
+    migrator.registerMigration("v9-cjk-search") { db in
+      try Self.rebuildSearchIndex(db)
+    }
     return migrator
   }
 }

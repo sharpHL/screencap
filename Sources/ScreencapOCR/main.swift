@@ -41,6 +41,8 @@ func recognize(_ path: String) throws -> [Line] {
   // Accurate without language correction: correction triples CPU and rewrites identifiers and URLs.
   let request = VNRecognizeTextRequest()
   request.recognitionLevel = .accurate
+  request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
+  request.automaticallyDetectsLanguage = true
   request.usesLanguageCorrection = false
   try VNImageRequestHandler(cgImage: image).perform([request])
   return (request.results ?? []).compactMap { observation in
