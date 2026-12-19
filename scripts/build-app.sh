@@ -17,6 +17,8 @@ FEED_URL="${SCREENCAP_FEED_URL:-https://github.com/yahorbarkouski/screencap/rele
 ED_PUBLIC_KEY="${SCREENCAP_ED_PUBLIC_KEY:-x5rTm9SbjOVsZ5fLTKAdYnCXTtVYshoxsqqPZCiCVc0=}"
 AUTO_UPDATE="${SCREENCAP_AUTO_UPDATE:-true}"
 # A release needs Apple's secure timestamp, which notarization checks; local builds skip the round trip.
+RUNTIME_OPTS=(${RUNTIME_OPTS[@]+"${RUNTIME_OPTS[@]}"})
+if [ "$IDENTITY" = "-" ]; then RUNTIME_OPTS=(); fi
 TIMESTAMP="--timestamp=none"
 if [ "${SCREENCAP_TIMESTAMP:-0}" = 1 ]; then TIMESTAMP="--timestamp"; fi
 
@@ -75,11 +77,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-codesign --force --options runtime "$TIMESTAMP" --identifier com.screencaping.app.ocr --sign "$IDENTITY" "$APP/Contents/Helpers/screencap-ocr"
+codesign --force ${RUNTIME_OPTS[@]+"${RUNTIME_OPTS[@]}"} "$TIMESTAMP" --identifier com.screencaping.app.ocr --sign "$IDENTITY" "$APP/Contents/Helpers/screencap-ocr"
 # Inside out, as Sparkle's documentation orders it: its installer tool, its progress app, then the framework.
-codesign --force --options runtime "$TIMESTAMP" --sign "$IDENTITY" "$SPARKLE/Versions/B/Autoupdate"
-codesign --force --options runtime "$TIMESTAMP" --sign "$IDENTITY" "$SPARKLE/Versions/B/Updater.app"
-codesign --force --options runtime "$TIMESTAMP" --sign "$IDENTITY" "$SPARKLE"
+codesign --force ${RUNTIME_OPTS[@]+"${RUNTIME_OPTS[@]}"} "$TIMESTAMP" --sign "$IDENTITY" "$SPARKLE/Versions/B/Autoupdate"
+codesign --force ${RUNTIME_OPTS[@]+"${RUNTIME_OPTS[@]}"} "$TIMESTAMP" --sign "$IDENTITY" "$SPARKLE/Versions/B/Updater.app"
+codesign --force ${RUNTIME_OPTS[@]+"${RUNTIME_OPTS[@]}"} "$TIMESTAMP" --sign "$IDENTITY" "$SPARKLE"
 # The hardened runtime blocks Apple events to other apps unless the app says it sends them, and blocks them
 # silently: the send fails with -1743 and macOS shows no consent dialog at all. Resume asks a browser which tabs
 # are open, so it needs this.
@@ -92,6 +94,6 @@ cat > build/Screencap.entitlements <<'ENTITLEMENTS'
 </dict>
 </plist>
 ENTITLEMENTS
-codesign --force --options runtime "$TIMESTAMP" --entitlements build/Screencap.entitlements --sign "$IDENTITY" "$APP"
+codesign --force ${RUNTIME_OPTS[@]+"${RUNTIME_OPTS[@]}"} "$TIMESTAMP" --entitlements build/Screencap.entitlements --sign "$IDENTITY" "$APP"
 codesign --verify --deep --strict "$APP"
 echo "built $APP ($(du -sh "$APP" | cut -f1))"
